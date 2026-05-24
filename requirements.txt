@@ -1,0 +1,4 @@
+streamlit
+intasend-python
+python-dotenv
+reportlab
