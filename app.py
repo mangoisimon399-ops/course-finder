@@ -808,7 +808,7 @@ def run_app():
         return True
     
     # --- KUCCPS UNIVERSITY CUT-OFF DATABASE SUPPORT ---
-    DB_PATH = os.path.join(os.path.dirname(current_dir), "kuccps_cutoffs.sqlite3")
+    DB_PATH = DB_PATH = os.path.join(current_dir, "kuccps_cutoffs.sqlite3")
     # Display the comparison as 2026, using the latest (2024) column in the supplied PDF.
     DISPLAY_CUTOFF_YEAR = 2026
     SOURCE_CUTOFF_YEAR = 2024
