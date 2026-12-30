@@ -808,7 +808,7 @@ def run_app():
         return True
     
     # --- KUCCPS UNIVERSITY CUT-OFF DATABASE SUPPORT ---
-    DB_PATH = DB_PATH = os.path.join(current_dir, "kuccps_cutoffs.sqlite3")
+    DB_PATH = os.path.join(os.path.dirname(current_dir), "kuccps_cutoffs.sqlite3")
     # Display the comparison as 2026, using the latest (2024) column in the supplied PDF.
     DISPLAY_CUTOFF_YEAR = 2026
     SOURCE_CUTOFF_YEAR = 2024
@@ -1423,7 +1423,7 @@ def run_app():
 
         if st.session_state.pending_invoice_id:
             st.info(
-                f"Payment request submitted. Reference: "
+                f"Payment request sent!Check your phone for the prompt and enter your pin to complete Reference: "
                 f"{st.session_state.pending_invoice_id}. "
                 "Complete the M-Pesa prompt on your phone. "
                 "This page will check your payment automatically every few seconds."
@@ -1517,7 +1517,7 @@ def run_app():
                                 response = requests.post(
                                     f"{INTASEND_API_BASE}/payment/mpesa-stk-push/",
                                     headers=INTASEND_HEADERS,
-                                    json={"phone_number": f_phone, "amount": 130, "api_ref": api_ref},
+                                    json={"phone_number": f_phone, "amount": 1, "api_ref": api_ref},
                                     timeout=(8, 25),
                                 )
                                 response.raise_for_status()
@@ -1683,10 +1683,10 @@ def run_app():
                                 use_container_width=True, hide_index=True
                             )
                     else:
-                        st.caption("No institution is listed for this option in the supplied 2020/21 diploma document. You meet the programme requirements; the app cannot name an institution from the supplied sources.")
+                        st.caption("No institution is listed for this option in the supplied 2024/25 diploma document. You meet the programme requirements; the app cannot name an institution from the supplied sources.")
                     if item["source_year"] == 2020:
                         st.caption("This is a legacy programme entry based on the 2020/21 diploma document because no matching category was found in the 2025 TVET requirements document.")
-                st.info("TVET minimum qualifications are based on the supplied KUCCPS requirements document")
+                st.info("TVET minimum qualifications are based on the supplied KUCCPS requirements document.")
             else:
                 st.caption("No TVET diploma or certificate programmes matched the entered mean grade and subject requirements.")
 
