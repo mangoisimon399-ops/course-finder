@@ -1,11 +1,17 @@
-def run_app():    
+def run_app():
     import streamlit as st
     import math
     import time
     import os
     import io
+    import sqlite3
+    import re
+    import json
+    from difflib import SequenceMatcher
     from datetime import datetime
-    from intasend import APIService
+    from xml.sax.saxutils import escape
+    import requests
+    import uuid
     from dotenv import load_dotenv
     
     # Import ReportLab elements for clean PDF compilation
@@ -36,10 +42,10 @@ def run_app():
     # --- 4. DATA STRUCTURES ---
     subject_groups = {
         "Group I": ["English", "Kiswahili", "Mathematics"],
-        "Group II": ["Biology", "Physics", "Chemistry", "General Science"],
-        "Group III": ["History & Government", "Geography", "CRE", "IRE", "HRE"],
-        "Group IV": ["Home Science", "Art & Design", "Agriculture", "Computer Studies", "Music", "Business Studies"],
-        "Group V": ["French", "German", "Arabic", "Kenya Sign Language", "Aviation Technology", "Power Mechanics", "Electricity", "Drawing and Design", "Building Construction", "Wood Work", "Metal Work"]
+        "Group II": ["Chemistry", "Biology", "Physics",  "General Science"],
+        "Group III": [ "Geography","History & Government", "CRE", "IRE", "HRE"],
+        "Group IV": ["Business Studies", "Agriculture",  "Computer Studies", "Home Science", "Art & Design",  "Music"],
+        "Group V": ["French", "Drawing and Design", "Wood Work", "Metal Work", "Arabic","Aviation Technology",  "German","Kenya Sign Language", "Building Construction" , "Power Mechanics", "Electricity"]
     }
     
     clusters = {
@@ -64,6 +70,7 @@ def run_app():
         19: {"name": "Education & Teaching", "req": ["English", ["Group III", "Kiswahili"], "Mathematics", ["Group II"]]}, 
         20: {"name": "Religious & Theological Studies", "req": [("English", "Kiswahili"), ["Group III"], ["Group III"], ("CRE", "IRE", "HRE")]}
     }
+    
     
     min_grades = {
         "Law (LLB)": {"cid": 1, "points": 46, "subs": [("English", "Kiswahili"),("Mathematics"),["Group III"]], "min_grade": 9},
@@ -768,130 +775,6 @@ def run_app():
         "Bachelor of Arts (Theology, With IT)": {"cid": 20, "points": 46, "subs": [("CRE", "IRE", "HRE"), "English"], "min_grade": 6},
         "Bachelor of Theology": {"cid": 20, "points": 46, "subs": [("CRE", "IRE", "HRE"), "English"], "min_grade": 6}
         
-    
-        
-        
-    }
-    
-    diplomas = {
-        "diploma_in_law": {"min_agg": 39, "lang": 7},
-        "certificate_in_law": {"min_agg": 32, "lang": 6},  # Mean Grade C-, ENG/KIS C [cite: 32]
-        "diploma_education_science_based": {"min_agg": 46, "English": 6, "Mathematics": 6},  # Mean Grade C+, ENG C, MAT C [cite: 32]
-        "diploma_education_non_science_based": {"min_agg": 46, "English": 6, "Mathematics": 4},  # Mean Grade C+, ENG C, MAT D+ [cite: 32]
-        "diploma_architecture": {"min_agg": 39, "Mathematics": 6, "Physics": 6, "lang": 6},  # Mean Grade C, MAT C, PHY C, ENG/KIS C [cite: 32]
-        "certificate_architecture": {"min_agg": 32, "Mathematics": 5, "Physics": 5, "lang": 5},  # Mean Grade C-, MAT C-, PHY C-, ENG/KIS C- [cite: 32]
-        "diploma_quantity_surveying_tvet": {"min_agg": 39, "Mathematics": 6, "Physics": 6, "lang": 6},  # Mean Grade C, MAT C, PHY C, ENG/KIS C [cite: 32]
-        "certificate_quantity_surveying_tvet": {"min_agg": 32, "Mathematics": 5, "Physics": 5, "lang": 5},  # Mean Grade C-, MAT C-, PHY C-, ENG/KIS C- [cite: 38]
-        # --- MEDICAL, HEALTH & PHARMACY SERVICES ---
-        "diploma_in_pharmacy_tvet_alt_a": {"min_agg": 39, "Chemistry": 6, "Biology": 6, "Mathematics": 6, "Physics": 6, "lang": 6},  # Mean Grade C, CHE C, BIO C, MAT/PHY C, ENG/KIS C [cite: 38]
-        "diploma_environmental_health": {"min_agg": 39, "lang": 6, "Biology": 6, "Chemistry": 5, "Mathematics": 5},  # Mean Grade C, ENG/KIS C, BIO C, CHE C-, MAT C- [cite: 38]
-        "certificate_environmental_health": {"min_agg": 32, "lang": 5, "Biology": 5},  # Mean Grade C-, ENG/KIS C-, BIO C- (Plus any required D+ option) [cite: 38]
-        "diploma_in_nursing_tvet": {"min_agg": 39, "Biology": 6, "lang": 6, "Chemistry": 5, "Physics": 5, "Mathematics": 5},  # Mean Grade C, BIO C, ENG/KIS C, PHY/CHE/MAT C- [cite: 38]
-        "certificate_in_nursing_tvet": {"min_agg": 32, "Biology": 5, "lang": 5},  # Mean Grade C-, BIO C-, ENG/KIS C- (Plus any required D+ option) [cite: 38]
-        "diploma_animal_health": {"min_agg": 39, "Biology": 6, "Chemistry": 5, "Mathematics": 5, "Physics": 5, "Agriculture": 5},  # Mean Grade C, BIO C, CHE C-, MAT/PHY/AGR C- [cite: 38]
-        "certificate_animal_health": {"min_agg": 32, "Biology": 5},  # Mean Grade C-, BIO C- [cite: 38]
-        "diploma_medical_laboratory_science_tvet": {"min_agg": 39, "lang": 6, "Mathematics": 6, "Physics": 6, "Biology": 6, "Chemistry": 6},  # Mean Grade C, ENG/KIS C, MAT/PHY C, BIO C, CHE C [cite: 41]
-        "diploma_nutrition_dietetics": {"min_agg": 32, "Chemistry": 4, "Biology": 4, "lang": 4},  # Mean Grade C-, CHE D+, BIO D+, ENG/KIS D+ [cite: 41]
-        "certificate_nutrition_dietetics": {"min_agg": 18, "Chemistry": 3, "Biology": 3, "lang": 3},  # Mean Grade D, CHE D, BIO D, ENG/KIS D [cite: 41]
-        "diploma_clinical_medicine_surgery_tvet_alt_a": {"min_agg": 39, "lang": 6, "Biology": 6, "Chemistry": 5, "Mathematics": 5, "Physics": 5},  # Mean Grade C, ENG/KIS C, BIO C, CHE C-, MAT/PHY C- [cite: 41]
-        "diploma_health_records_it_tvet": {"min_agg": 39, "lang": 6, "Mathematics": 5, "Biology": 4},  # Mean Grade C, ENG/KIS C, MAT C-, BIO D+ [cite: 41]
-        "certificate_health_records_it_tvet": {"min_agg": 32, "lang": 5, "Mathematics": 3, "Biology": 3},  # Mean Grade C-, ENG/KIS C-, MAT D, BIO D [cite: 41]
-        # --- AERONAUTICAL, SURVEYING & REVENUE ADMINISTRATION ---
-        "diploma_land_surveying": {"min_agg": 32, "English": 5, "Mathematics": 5, "Physics": 5},  # Mean Grade C-, ENG C-, MAT C-, PHY C- [cite: 41]
-        "certificate_land_surveying": {"min_agg": 18},  # Mean Grade D [cite: 41]
-        "diploma_aeronautical_engineering_airframes": {"min_agg": 39, "Mathematics": 5, "English": 5, "Physics": 5},  # Mean Grade C, MAT C-, ENG C-, PHY C- [cite: 48]
-        "diploma_aeronautical_engineering_avionics": {"min_agg": 39, "Mathematics": 5, "English": 5, "Physics": 5},  # Mean Grade C, MAT C-, ENG C-, PHY C- [cite: 53]
-        "diploma_photogrammetry_remote_sensing": {"min_agg": 32, "English": 5, "Mathematics": 5, "Physics": 5},  # Mean Grade C-, ENG C-, MAT C-, PHY C- [cite: 53]
-        "diploma_cartography": {"min_agg": 32, "English": 5, "Mathematics": 5, "Geography": 5},  # Mean Grade C-, ENG C-, MAT C-, GEO C- [cite: 53]
-        "diploma_map_reproduction_printing": {"min_agg": 32, "English": 5, "Mathematics": 5, "Chemistry": 5},  # Mean Grade C-, ENG C-, MAT C-, CHE C- [cite: 53]
-        "certificate_in_forestry": {"min_agg": 25, "Mathematics": 4, "English": 5, "Kiswahili": 5},  # Mean Grade D+, MAT D+, ENG/KIS C- (Plus high science subject) [cite: 53]
-        "diploma_tax_administration": {"min_agg": 39, "English": 5, "Mathematics": 5},  # Mean Grade C, ENG C-, MAT C- [cite: 53]
-        "certificate_tax_administration": {"min_agg": 32, "English": 4, "Mathematics": 4},  # Mean Grade C-, ENG D+, MAT D+ [cite: 53]
-        "diploma_customs_administration": {"min_agg": 39, "English": 5, "Mathematics": 5},  # Mean Grade C, ENG C-, MAT C- [cite: 53]
-        "certificate_customs_administration": {"min_agg": 32, "English": 4, "Mathematics": 4},  # Mean Grade C-, ENG D+, MAT D+ [cite: 53]
-        "diploma_agricultural_irrigation_drainage_eng": {"min_agg": 32, "lang": 3, "Mathematics": 3, "Physics": 3, "Chemistry": 3},  # Mean Grade C-, ENG/KIS D, MAT D, PHY/CHE D [cite: 57]
-        # --- OPEN-THRESHOLD STANDARD TECHNICAL & BUSINESS DISCIPLINES ---
-        "diploma_engineering_technology_open": {"min_agg": 32},  
-        "certificate_engineering_technology_open": {"min_agg": 25}, 
-        "diploma_accountancy_open": {"min_agg": 32}, 
-        "certificate_accountancy_open": {"min_agg": 18},  
-        "diploma_business_courses_open": {"min_agg": 32},  
-        "certificate_business_courses_open": {"min_agg": 18},  
-        "diploma_humanities_social_sciences_open": {"min_agg": 32},  
-        "certificate_humanities_social_sciences_open": {"min_agg": 18},  
-        "diploma_computing_open": {"min_agg": 32},  # Mean Grade C- 
-        "certificate_computing_open": {"min_agg": 18},  # Mean Grade D 
-        "diploma_tourism_hotel_management_open": {"min_agg": 32}, 
-        "certificate_tourism_hotel_management_open": {"min_agg": 18}, 
-        "diploma_clothing_textile_open": {"min_agg": 32},  
-        "certificate_clothing_textile_open": {"min_agg": 18}, 
-        "diploma_applied_biology_open": {"min_agg": 32},  
-        "certificate_applied_biology_open": {"min_agg": 18},  
-        "diploma_applied_chemistry_open": {"min_agg": 32},  
-        "certificate_applied_chemistry_open": {"min_agg": 18},  
-        "diploma_analytical_chemistry_open": {"min_agg": 32},  
-        "certificate_analytical_chemistry_open": {"min_agg": 18},  
-        "diploma_agricultural_courses_open": {"min_agg": 32},  
-        "certificate_agricultural_courses_open": {"min_agg": 18}, 
-        "diploma_natural_resources_open": {"min_agg": 32},  
-        "certificate_natural_resources_open": {"min_agg": 18},  
-        "certificate_electrical_engineering": {"min_agg": 24, "Mathematics": 3, "Physics": 3, "lang": 3},
-        "certificate_building_technology": {"min_agg": 24, "Mathematics": 3, "Physics": 2, "lang": 3},
-        "certificate_automotive_engineering": {"min_agg": 24, "Mathematics": 3, "Physics": 3, "lang": 3},
-        "certificate_ict": {"min_agg": 24, "Mathematics": 3, "lang": 4}
-    }
-    
-    kmtc_courses = {
-        "Diploma in Clinical Medicine and Surgery": {
-            "code": "KMTC-CMS-01",
-            "min_agg": 42, "Biology": 6, "Chemistry": 5, "Mathematics": 5, "Physics": 5, "lang": 6,
-            "campuses": "Nairobi, Mombasa, Kisumu, Nakuru, Machakos, Nyeri"
-        },
-        "Diploma in Community Health Nursing": {
-            "code": "KMTC-CHN-02",
-            "min_agg": 42, "Biology": 6, "Chemistry": 5, "Mathematics": 5, "Physics": 5, "lang": 6,
-            "campuses": "Nairobi, Eldoret, Kakamega, Embu, Garissa, Lodwar, Meru"
-        },
-        "Diploma in Pharmacy": {
-            "code": "KMTC-PHA-03",
-            "min_agg": 42, "Biology": 6, "Chemistry": 6, "Mathematics": 5, "Physics": 5, "lang": 6,
-            "campuses": "Nairobi, Mombasa, Kisumu, Nakuru, Machakos"
-        },
-        "Diploma in Medical Laboratory Sciences": {
-            "code": "KMTC-MLS-04",
-            "min_agg": 42, "Biology": 6, "Chemistry": 6, "Mathematics": 5, "Physics": 5, "lang": 6,
-            "campuses": "Nairobi, Nakuru, Kakamega, Machakos, Kitui"
-        },
-        "Diploma in Medical Imaging Sciences (Radiography)": {
-            "code": "KMTC-MIS-05",
-            "min_agg": 42, "Biology": 6, "Chemistry": 5, "Mathematics": 5, "Physics": 6, "lang": 6,
-            "campuses": "Nairobi, Kisumu, Mombasa, Nyeri, Eldoret"
-        },
-        "Diploma in Dental Technology": {
-            "code": "KMTC-DTE-06",
-            "min_agg": 42, "Biology": 5, "Chemistry": 6, "Mathematics": 5, "Physics": 5, "lang": 6,
-            "campuses": "Nairobi Campus Only"
-        },
-        "Diploma in Medical Engineering": {
-            "code": "KMTC-MEN-07",
-            "min_agg": 42, "Biology": 4, "Chemistry": 4, "Mathematics": 5, "Physics": 5, "lang": 6,
-            "campuses": "Nairobi, Kilifi, Loitokitok, Eldoret"
-        },
-        "Diploma in Health Records and Information Technology": {
-            "code": "KMTC-HRI-08",
-            "min_agg": 42, "Biology": 4, "Chemistry": 4, "Mathematics": 5, "Physics": 4, "lang": 6,
-            "campuses": "Nairobi, Murang'a, Kitui, Siaya, Msambweni"
-        },
-        "Certificate in Community Health Assistant": {
-            "code": "KMTC-CHA-09",
-            "min_agg": 32, "Biology": 3, "Chemistry": 2, "Mathematics": 3, "Physics": 2, "lang": 4,
-            "campuses": "Lake Victoria, Kapenguria, Kuria, Kwale, Molo"
-        },
-        "Certificate in Health Records and Information Technology": {
-            "code": "KMTC-HRC-10",
-            "min_agg": 32, "Biology": 3, "Chemistry": 2, "Mathematics": 2, "Physics": 2, "lang": 3,
-            "campuses": "Murang'a, Cabarnet, Othaya, Chuka"
-        }
     }
     
     artisan_trades = ["Artisan in Electrical Installation", "Artisan in Masonry & Building", "Artisan in Plumbing", "Artisan in Food & Beverage","cert_plumbing","Welding","motorvehicle mechanic"]
@@ -924,6 +807,259 @@ def run_app():
                 if user_grades[req] < thr: return False
         return True
     
+    # --- KUCCPS UNIVERSITY CUT-OFF DATABASE SUPPORT ---
+    DB_PATH = os.path.join(os.path.dirname(current_dir), "kuccps_cutoffs.sqlite3")
+    # Display the comparison as 2026, using the latest (2024) column in the supplied PDF.
+    DISPLAY_CUTOFF_YEAR = 2026
+    SOURCE_CUTOFF_YEAR = 2024
+
+    # --- CACHED KMTC AND TVET DATABASE ELIGIBILITY SUPPORT ---
+    # Read each relatively static reference table once, then filter in Python for
+    # each student. This avoids opening SQLite repeatedly and avoids one query per
+    # eligible TVET programme.
+    @st.cache_data(ttl=3600, show_spinner=False)
+    def _load_kmtc_rows(db_mtime):
+        if not os.path.exists(DB_PATH):
+            return []
+        try:
+            with sqlite3.connect(DB_PATH, timeout=10) as conn:
+                conn.execute("PRAGMA query_only = ON")
+                return conn.execute("""
+                    SELECT programme_name, min_mean_grade, min_mean_points,
+                           requirements_json, MIN(requirements_text),
+                           GROUP_CONCAT(campus, ' | '), GROUP_CONCAT(programme_code, ' | ')
+                    FROM kmtc_programmes
+                    GROUP BY programme_name, min_mean_grade, min_mean_points, requirements_json
+                    ORDER BY programme_name
+                """).fetchall()
+        except sqlite3.Error:
+            return []
+
+    @st.cache_data(ttl=3600, show_spinner=False)
+    def _load_tvet_rows(db_mtime):
+        if not os.path.exists(DB_PATH):
+            return [], {}
+        try:
+            with sqlite3.connect(DB_PATH, timeout=10) as conn:
+                conn.execute("PRAGMA query_only = ON")
+                rules = conn.execute("""
+                    SELECT rule_id, programme_name, level, variant, min_mean_grade,
+                           min_mean_points, requirements_json, source_document, source_year, notes
+                    FROM tvet_rules
+                    ORDER BY level, programme_name, variant
+                """).fetchall()
+                option_rows = conn.execute("""
+                    SELECT rule_id, institution_name, listed_programme_name,
+                           programme_code, legacy_mean_grade, source_page
+                    FROM tvet_institution_options
+                    ORDER BY rule_id, institution_name, listed_programme_name
+                """).fetchall()
+            options_by_rule = {}
+            for row in option_rows:
+                options_by_rule.setdefault(row[0], []).append({
+                    "institution": row[1], "programme": row[2], "code": row[3],
+                    "legacy_mean": row[4], "page": row[5]
+                })
+            return rules, options_by_rule
+        except sqlite3.Error:
+            return [], {}
+
+    def _database_version():
+        try:
+            return os.path.getmtime(DB_PATH)
+        except OSError:
+            return 0
+
+    def requirement_groups_are_met(requirements_json, grades):
+        try:
+            groups = json.loads(requirements_json or "[]")
+        except (TypeError, json.JSONDecodeError):
+            return False
+        for group in groups:
+            threshold = grade_map.get(str(group.get("min_grade", "")).upper(), 99)
+            required_count = int(group.get("count", 1))
+            eligible_subjects = {
+                subject for subject in group.get("any_of", [])
+                if subject in grades and grades[subject] >= threshold
+            }
+            if len(eligible_subjects) < required_count:
+                return False
+        return True
+
+    def get_kmtc_eligible_programmes(grades, aggregate_points):
+        rows = _load_kmtc_rows(_database_version())
+        eligible = []
+        for row in rows:
+            name, mean_label, mean_points, req_json, req_text, campuses, codes = row
+            if aggregate_points < int(mean_points) * 7:
+                continue
+            if requirement_groups_are_met(req_json, grades):
+                eligible.append({
+                    "name": name, "mean": mean_label, "campuses": campuses or "",
+                    "codes": codes or "", "requirements": req_text or ""
+                })
+        return eligible
+
+    def get_tvet_eligible_programmes(grades, aggregate_points, level=None):
+        rows, options_by_rule = _load_tvet_rows(_database_version())
+        grouped = {}
+        for row in rows:
+            (rule_id, name, rule_level, variant, mean_label, mean_points,
+             req_json, source_doc, source_year, notes) = row
+            if level and rule_level != level:
+                continue
+            key = (name, rule_level)
+            grouped.setdefault(key, []).append({
+                "rule_id": rule_id, "variant": variant or "", "mean": mean_label,
+                "mean_points": int(mean_points), "requirements_json": req_json,
+                "source": source_doc, "source_year": int(source_year), "notes": notes or ""
+            })
+
+        results = []
+        for (name, rule_level), variants in grouped.items():
+            passed = [v for v in variants
+                      if aggregate_points >= v["mean_points"] * 7
+                      and requirement_groups_are_met(v["requirements_json"], grades)]
+            if not passed:
+                continue
+            # Preserve the previous behaviour: institutions are attached for all
+            # variants of a qualifying programme category, not just the passed variant.
+            institutions = []
+            for variant in variants:
+                institutions.extend(options_by_rule.get(variant["rule_id"], []))
+            # Remove duplicate institution/programme combinations without changing order.
+            seen = set()
+            unique_institutions = []
+            for item in institutions:
+                identity = (item["institution"], item["programme"], item["code"], item["legacy_mean"], item["page"])
+                if identity not in seen:
+                    seen.add(identity)
+                    unique_institutions.append(item)
+            unique_institutions.sort(key=lambda item: (item["institution"], item["programme"]))
+            results.append({
+                "name": name, "level": rule_level,
+                "mean": min(passed, key=lambda x: x["mean_points"])["mean"],
+                "variants": [v["variant"] for v in passed if v["variant"]],
+                "institutions": unique_institutions,
+                "source": passed[0]["source"], "source_year": passed[0]["source_year"],
+                "notes": passed[0]["notes"]
+            })
+        return results
+
+
+    # Add an entry here if a course in min_grades uses a different name
+    # from the official programme name/group in the KUCCPS cut-off document.
+    COURSE_GROUP_OVERRIDES = {
+        "Law (LLB)": "BACHELOR OF LAWS (LL.B.)",
+        "Bachelor in Business Administration": "BACHELOR IN BUSINESS ADMINISTRATION",
+    }
+
+    def normalize_course_name(value):
+        value = str(value or "").upper()
+        value = re.sub(r"[^A-Z0-9 ]", " ", value)
+        ignored = {"BACHELOR", "BACHELORS", "OF", "IN", "THE", "WITH", "AND", "A", "FOR"}
+        return " ".join(word for word in value.split() if word not in ignored)
+
+    def course_name_score(left, right):
+        a, b = normalize_course_name(left), normalize_course_name(right)
+        if not a or not b:
+            return 0.0
+        seq_score = SequenceMatcher(None, a, b).ratio()
+        wa, wb = set(a.split()), set(b.split())
+        token_score = len(wa & wb) / max(1, len(wa | wb))
+        # A short course label may be contained in a longer official title.
+        containment_score = 0.86 if (wa and wb and (wa <= wb or wb <= wa)) else 0.0
+        return max(seq_score, token_score, containment_score)
+
+    @st.cache_data(ttl=3600, show_spinner=False)
+    def _load_university_groups(db_mtime):
+        if not os.path.exists(DB_PATH):
+            return []
+        try:
+            with sqlite3.connect(DB_PATH, timeout=10) as conn:
+                conn.execute("PRAGMA query_only = ON")
+                return [r[0] for r in conn.execute(
+                    "SELECT DISTINCT programme_group FROM programmes ORDER BY programme_group"
+                ).fetchall()]
+        except sqlite3.Error:
+            return []
+
+    @st.cache_data(ttl=3600, show_spinner=False)
+    def _load_university_group_rows(selected_group, source_year, db_mtime):
+        if not os.path.exists(DB_PATH):
+            return None
+        try:
+            with sqlite3.connect(DB_PATH, timeout=10) as conn:
+                conn.execute("PRAGMA query_only = ON")
+                return conn.execute("""
+                    SELECT p.programme_code, p.institution, p.programme_name,
+                           c.cutoff_points, c.raw_cutoff, c.was_imputed
+                    FROM programmes p
+                    JOIN programme_cutoffs c ON c.programme_code = p.programme_code
+                    WHERE p.programme_group = ? AND c.year = ?
+                    ORDER BY c.cutoff_points DESC, p.institution
+                """, (selected_group, source_year)).fetchall()
+        except sqlite3.Error:
+            return None
+
+    def get_university_cutoffs(course_name, student_points):
+        """Use cached programme groups and cached per-group cutoff rows."""
+        if not os.path.exists(DB_PATH):
+            return {"database_missing": True, "group": None, "rows": [], "matched": []}
+
+        db_version = _database_version()
+        groups = _load_university_groups(db_version)
+        override = COURSE_GROUP_OVERRIDES.get(course_name)
+        if override:
+            selected_group = override
+        else:
+            selected_group = max(groups, key=lambda g: course_name_score(course_name, g), default=None)
+            if selected_group and course_name_score(course_name, selected_group) < 0.72:
+                selected_group = None
+
+        if not selected_group:
+            return {"database_missing": False, "group": None, "rows": [], "matched": []}
+
+        raw_rows = _load_university_group_rows(selected_group, SOURCE_CUTOFF_YEAR, db_version)
+        if raw_rows is None:
+            return {"database_missing": True, "group": None, "rows": [], "matched": []}
+        rows = [
+            {"code": r[0], "institution": r[1], "programme": r[2],
+             "cutoff": r[3], "raw_cutoff": r[4], "imputed": bool(r[5])}
+            for r in raw_rows if r[3] is not None
+        ]
+        matched = [r for r in rows if student_points >= r["cutoff"]]
+        return {"database_missing": False, "group": selected_group,
+                "rows": rows, "matched": matched}
+
+    def show_university_cutoff_results(course_name, student_points):
+        result = get_university_cutoffs(course_name, student_points)
+        if result["database_missing"]:
+            st.error("University cut-off database not found or could not be read. Run setup_kuccps_database.py and keep kuccps_cutoffs.sqlite3 beside this program.")
+            return
+        if not result["group"] or not result["rows"]:
+            st.caption("No matching university programme record was found in the supplied KUCCPS cut-off document. The course is still shown as meeting the programme's subject/aggregate requirements.")
+            return
+
+        st.caption(f"KUCCPS programme record: {result['group']} | {DISPLAY_CUTOFF_YEAR} comparison")
+        if result["matched"]:
+            st.success(f"Your estimated cluster weight meets the recorded cut-off at {len(result['matched'])} university/universities.")
+        else:
+            st.info("You meet the course's minimum subject and aggregate requirements, but your cluster points do not meet any university cut-off recorded for this course in the available KUCCPS data.")
+
+        table_rows = []
+        for row in result["rows"]:
+            table_rows.append({
+                "University": row["institution"],
+                "Programme": row["programme"],
+                "Cut-off points": f"{row['cutoff']:.3f}" + ("*" if row["imputed"] else ""),
+                "Your cluster points": f"{student_points:.3f}",
+                "Comparison": "Meets cut-off" if row in result["matched"] else "Below cut-off",
+            })
+        st.dataframe(table_rows, use_container_width=True, hide_index=True)
+        if any(r["imputed"] for r in result["rows"]):
+            st.caption("* An estimated cut-off: the original document had a dash, so the highest valid cut-off among universities offering the same programme in the same programme group was used.")
+
     def generate_pdf_report(user_grades, calc_clusters, agg_pts):
         buffer = io.BytesIO()
         doc = SimpleDocTemplate(buffer, pagesize=letter, rightMargin=40, leftMargin=40, topMargin=40, bottomMargin=40)
@@ -943,7 +1079,7 @@ def run_app():
         story.append(Paragraph("1. Subject Grading Summary", section_style))
         table_data = [[Paragraph("Subject", header_cell_style), Paragraph("Grade Entered", header_cell_style)]]
         for sub, score in user_grades.items():
-            table_data.append([Paragraph(sub, body_style), Paragraph(reverse_grade_map.get(score, str(score)), body_style)])
+            table_data.append([Paragraph(escape(sub), body_style), Paragraph(reverse_grade_map.get(score, str(score)), body_style)])
         
         perf_table = Table(table_data, colWidths=[300, 150])
         perf_table.setStyle(TableStyle([
@@ -961,7 +1097,7 @@ def run_app():
         for cid, weight in calc_clusters.items():
             if weight > 0:
                 cluster_name = clusters.get(cid, {}).get('name', f"Cluster {cid}")
-                cluster_data.append([Paragraph(f"C{cid}: {cluster_name}", body_style), Paragraph(f"{weight:.3f}", body_style)])
+                cluster_data.append([Paragraph(escape(f"C{cid}: {cluster_name}"), body_style), Paragraph(f"{weight:.3f}", body_style)])
         
         if len(cluster_data) > 1:
             cluster_table = Table(cluster_data, colWidths=[350, 100])
@@ -982,58 +1118,64 @@ def run_app():
             story.append(Paragraph("<b>• University Degree Courses:</b>", body_style))
             for name, rule in min_grades.items():
                 if check_eligibility(rule, agg_pts, user_grades):
-                    story.append(Paragraph(f"&nbsp;&nbsp;&nbsp;&nbsp;- {name}", body_style))
+                    story.append(Paragraph(f"&nbsp;&nbsp;&nbsp;&nbsp;- {escape(name)}", body_style))
                     cid_link = rule.get('cid')
                     w = calc_clusters.get(cid_link, 0.0)
                     if w > 0:
-                        story.append(Paragraph(f"Est. Cluster Weight: {w:.2f}", caption_style))
+                        story.append(Paragraph(escape(f"Est. Cluster Weight: {w:.2f}"), caption_style))
+                        cutoff_result = get_university_cutoffs(name, w)
+                        if cutoff_result.get("group") and cutoff_result.get("rows"):
+                            story.append(Paragraph(escape(f"University cut-off comparison ({DISPLAY_CUTOFF_YEAR}) — {cutoff_result['group']}:"), caption_style))
+                            if cutoff_result.get("matched"):
+                                for uni in cutoff_result["matched"]:
+                                    suffix = " (estimated)" if uni["imputed"] else ""
+                                    story.append(Paragraph(escape(f"Meets: {uni['institution']} — {uni['cutoff']:.3f}{suffix}"), caption_style))
+                            else:
+                                story.append(Paragraph("No university cut-off matched your cluster points in the available KUCCPS data.", caption_style))
+                        else:
+                            story.append(Paragraph("No matching university cut-off record found in the database.", caption_style))
                     has_content = True
             story.append(Spacer(1, 5))
                     
-        story.append(Paragraph("<b>• Kenya Medical Training College (KMTC) Programs:</b>", body_style))
-        lang_pts = max(user_grades.get("English", 0), user_grades.get("Kiswahili", 0))
-        math_or_phys = max(user_grades.get("Mathematics", 0), user_grades.get("Physics", 0))
-        
-        kmtc_content = False
-        for k_name, k_req in kmtc_courses.items():
-            if agg_pts >= k_req['min_agg']:
-                eligible = True
-                if user_grades.get("Biology", 0) < k_req.get("Biology", 0): eligible = False
-                if user_grades.get("Chemistry", 0) < k_req.get("Chemistry", 0): eligible = False
-                if lang_pts < k_req.get("lang", 0): eligible = False
-                if "math_phys" in k_req:
-                    if math_or_phys < k_req["math_phys"]: eligible = False
-                else:
-                    if user_grades.get("Mathematics", 0) < k_req.get("Mathematics", 0) and user_grades.get("Physics", 0) < k_req.get("Physics", 0): eligible = False
-                    
-                if eligible:
-                    story.append(Paragraph(f"&nbsp;&nbsp;&nbsp;&nbsp;- {k_name} ({k_req['code']})", body_style))
-                    story.append(Paragraph(f"Campuses: {k_req['campuses']}", caption_style))
-                    kmtc_content = True
-                    has_content = True
-        if not kmtc_content:
-            story.append(Paragraph("&nbsp;&nbsp;&nbsp;&nbsp;No qualifying KMTC courses found based on your subject grades.", body_style))
+        story.append(Paragraph("<b>• Kenya Medical Training College (KMTC) Programmes:</b>", body_style))
+        kmtc_results = get_kmtc_eligible_programmes(user_grades, agg_pts)
+        if kmtc_results:
+            for item in kmtc_results:
+                story.append(Paragraph(f"&nbsp;&nbsp;&nbsp;&nbsp;- {escape(item['name'])} ({escape(item['mean'])})", body_style))
+                story.append(Paragraph(f"Campuses: {escape(item['campuses'])} | Programme codes: {escape(item['codes'])}", caption_style))
+            has_content = True
+        else:
+            story.append(Paragraph("&nbsp;&nbsp;&nbsp;&nbsp;No KMTC programmes matched the entered mean grade and subject requirements.", body_style))
         story.append(Spacer(1, 5))
-    
-        if agg_pts >= 25:
-            story.append(Paragraph("<b>• TVET Diploma & Certificate Programs:</b>", body_style))
-            for d_name, d_req in diplomas.items():
-                if agg_pts >= d_req['min_agg']:
-                    eligible = True
-                    for key, val in d_req.items():
-                        if key == 'lang' and lang_pts < val: eligible = False
-                        elif key not in ['min_agg', 'lang'] and user_grades.get(key, 0) < val: eligible = False
-                    if eligible:
-                        story.append(Paragraph(f"&nbsp;&nbsp;&nbsp;&nbsp;- {d_name}", body_style))
-                        has_content = True
-            story.append(Spacer(1, 5))
-                        
+
+        story.append(Paragraph("<b>• TVET Diploma and Certificate Programmes:</b>", body_style))
+        tvet_results = get_tvet_eligible_programmes(user_grades, agg_pts)
+        if tvet_results:
+            for item in tvet_results:
+                variant_text = f" — {', '.join(item['variants'])}" if item["variants"] else ""
+                story.append(Paragraph(f"&nbsp;&nbsp;&nbsp;&nbsp;- {escape(item['name'])} ({escape(item['level'])}){escape(variant_text)} — minimum mean grade {escape(item['mean'])}", body_style))
+                if item["notes"]:
+                    story.append(Paragraph(escape(item["notes"]), caption_style))
+                if item["institutions"]:
+                    for option in item["institutions"]:
+                        story.append(Paragraph(
+                            f"Institution: {escape(option['institution'])} | Listed programme: {escape(option['programme'])}",
+                            caption_style
+                        ))
+                else:
+                    story.append(Paragraph("No institution was listed for this programme in the supplied 2020/21 diploma document; this result confirms qualification against the supplied minimum requirements only.", caption_style))
+            story.append(Paragraph("Institution listings are taken from the 2020/21 KUCCPS diploma document and may not represent current intakes. Confirm current availability before applying.", caption_style))
+            has_content = True
+        else:
+            story.append(Paragraph("&nbsp;&nbsp;&nbsp;&nbsp;No TVET diploma or certificate programmes matched the entered mean grade and subject requirements.", body_style))
+        story.append(Spacer(1, 5))
+
         if agg_pts < 32:
             story.append(Paragraph("<b>• Artisan & Trade Courses:</b>", body_style))
             for trade in artisan_trades:
-                story.append(Paragraph(f"&nbsp;&nbsp;&nbsp;&nbsp;- {trade}", body_style))
+                story.append(Paragraph(f"&nbsp;&nbsp;&nbsp;&nbsp;- {escape(trade)}", body_style))
                 has_content = True
-                
+
         if not has_content:
             story.append(Paragraph("Please complete your performance results entry to populate programs list.", body_style))
             
@@ -1043,7 +1185,7 @@ def run_app():
     
     # --- 6. UI SECTION ---
     st.title(":blue[🎓 KUCCPS CAREER & COURSE NAVIGATOR GUIDE KENYA]")
-    # --- SAFE CSS INJECTION (Only applies styling inside clean HTML wrapper elements) ---
+    # --- SAFE CSS INJECTION ---
     st.markdown("""
     <style>
         .program-card {
@@ -1096,39 +1238,95 @@ def run_app():
     if 'paid' not in st.session_state: st.session_state.paid = False
     
     with st.container(border=True):
-        st.markdown("### 📝 :green[Enter Your KCSE Results Here to view courses you qualify for]")
-        # 1. Display your custom orange label using Markdown
-        st.markdown("### :orange[Select the number of Subjects you did:]")
+        st.markdown("### 📝 :green[Follow the steps below to discover the courses you qualify for and check your cluster points]")
 
-# 2. Display the radio buttons with an empty label
-        num_subs = st.radio("", [7, 8, 9], index=1, horizontal=True)
         
-        user_grades = {}
-        all_subjects = sorted([s for g in subject_groups.values() for s in g])
+        # Step A: Select total number of subjects taken
+        num_subjects_taken = st.selectbox("**Select the number of subjects you did during KCSE:**", [7, 8, 9], index=1)
         
-        for i in range(num_subs):
-            row_col1, row_col2 = st.columns([3, 1])
-            current_selection = st.session_state.get(f"s{i}", "Select")
-            selected_elsewhere = [
-                st.session_state[f"s{j}"] 
-                for j in range(num_subs) 
-                if j != i and f"s{j}" in st.session_state and st.session_state[f"s{j}"] != "Select"
-            ]
-            available_options = ["Select"] + [sub for sub in all_subjects if sub not in selected_elsewhere]
-            
-            try:
-                default_idx = available_options.index(current_selection)
-            except ValueError:
-                default_idx = 0
-                
-            with row_col1:
-                s = st.selectbox(f"Subject {i+1}", available_options, index=default_idx, key=f"s{i}")
-            with row_col2:
-                g = st.selectbox(f"Grade {i+1}", list(grade_map.keys()), key=f"g{i}")
-                
-            if s != "Select": 
-                user_grades[s] = grade_map[g]
-    
+        st.markdown(f"### :orange[Step 1: Select all the subjects you did in KCSE. Then, scroll down ⬇️⬇️ and select the grade you got for each selected subject:]")
+        
+        # Count how many are currently checked across all groups to enforce limit dynamically
+        total_checked = 0
+        for group_name, subjects in subject_groups.items():
+            for sub in subjects:
+                if st.session_state.get(f"chk_{sub}", False):
+                    total_checked += 1
+
+        selected_subjects = []
+        for group_name, subjects in subject_groups.items():
+            st.markdown(f"#### **{group_name}**")
+            cols = st.columns(len(subjects))
+            for idx, sub in enumerate(subjects):
+                with cols[idx]:
+                    current_state = st.session_state.get(f"chk_{sub}", False)
+                    # If max limit is reached and this one isn't checked, disable it
+                    disable_checkbox = (total_checked >= num_subjects_taken) and not current_state
+                    checked = st.checkbox(sub, key=f"chk_{sub}", disabled=disable_checkbox)
+                    if checked:
+                        selected_subjects.append(sub)
+        
+        if len(selected_subjects) < 7:
+            user_grades = {}
+            st.info(f"💡 Please select at least 7 subjects (currently selected: {len(selected_subjects)}) to proceed to grade entry.")
+        else:
+         st.markdown(
+        "### :orange[Step 2: Select the grade you got for each selected subject below:]"
+    )
+
+    # High-visibility styling for selected pills
+    st.markdown("""
+        <style>
+        /* Make selected pill punchy and highly visible */
+        div[data-baseweb="tag"] span, 
+        div[data-testid="stPills"] button[aria-selected="true"] {
+            background-color: #ff4b4b !important; /* Bright primary color */
+            color: white !important;
+            font-size: 16px !important;
+            font-weight: 700 !important;
+            border: 2px solid #ff4b4b !important;
+        }
+        
+        /* Make unselected pills look clean and easy to tap */
+        div[data-testid="stPills"] button[aria-selected="false"] {
+            background-color: #f0f2f6 !important;
+            color: #31333F !important;
+            font-weight: 500 !important;
+        }
+        </style>
+    """, unsafe_allow_html=True)
+
+    user_grades = {}
+
+    for sub in selected_subjects:
+        # Default grade state
+        if f"selected_grade_{sub}" not in st.session_state:
+            st.session_state[f"selected_grade_{sub}"] = list(grade_map.keys())[0]
+
+        st.markdown(
+            f"""
+            <div style="font-size: 18px; font-weight: 600; margin-top: 15px;">
+                {sub} <span style="color:red;">*</span>
+            </div>
+            """,
+            unsafe_allow_html=True
+        )
+
+        # Using st.pills for a cleaner, modern button layout
+        selected_option = st.pills(
+            "Grade",
+            options=list(grade_map.keys()),
+            key=f"selected_grade_{sub}",
+            label_visibility="collapsed"
+        )
+
+        if selected_option is None:
+            selected_option = list(grade_map.keys())[0]
+
+        user_grades[sub] = grade_map[selected_option]
+        
+        st.divider()
+        
     # --- OFFICIAL DYNAMIC KUCCPS 7-SUBJECT AGGREGATE CALCULATION ---
     agg_pts = 0
     if len(user_grades) >= 7:
@@ -1154,112 +1352,204 @@ def run_app():
         
         st.success(f"📊 **Calculated Aggregate KCSE points:** {agg_pts} / 84 Points")
     else:
-        st.info("💡 Please fill in at least 7 subjects above to compute your aggregate score dynamically.")
+        st.info("💡 Please complete selecting and filling in at least 7 subjects above to compute your aggregate score dynamically.")
     
     # Payment Logic
-    
+    if "paid" not in st.session_state:
+        st.session_state.paid = False
+    if "pending_invoice_id" not in st.session_state:
+        st.session_state.pending_invoice_id = None
+
+    INTASEND_API_BASE = "https://api.intasend.com/api/v1"
+    INTASEND_HEADERS = {
+        "Authorization": f"Bearer {SECRET_KEY}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+
+    def check_intasend_payment(invoice_id):
+        """Check an existing invoice; never initiate another payment here."""
+        response = requests.post(
+            f"{INTASEND_API_BASE}/payment/status/",
+            headers=INTASEND_HEADERS,
+            json={"invoice_id": invoice_id},
+            timeout=(8, 20),
+        )
+        response.raise_for_status()
+        payload = response.json()
+        invoice = payload.get("invoice") or {}
+        return invoice.get("state", "UNKNOWN")
+
     if not st.session_state.paid:
-     st.info("Ensure you have entered your KCSE results above (accurately), then follow the steps below to pay Ksh 130 and unlock your Career Report.")
-    
-    
+        st.info("**Ensure you have entered your KCSE results above (accurately), then follow the steps below to pay Ksh 130 and unlock your Career Report.**")
+
     # Custom CSS to fix input text visibility and keep elements bold
     st.markdown("""
         <style>
-        /* 1. High visibility styling for the text input box container */
         div[data-testid="stTextInput"] {
-            border: 2px solid #FF9800 !important; /* Bold orange border */
+            border: 2px solid #FF9800 !important;
             border-radius: 8px !important;
             padding: 4px !important;
-            background-color: #262730 !important; /* Matches Streamlit's dark theme background */
+            background-color: #262730 !important;
         }
-        
-        /* Force the typed numbers to be bright white and completely visible */
         div[data-testid="stTextInput"] input {
-            color: #FFFFFF !important; /* Bright white text color */
-            background-color: #1E1E24 !important; /* Slightly darker crisp background for the input well */
-            font-size: 20px !important; /* Larger text size for easy reading */
+            color: #FFFFFF !important;
+            background-color: #1E1E24 !important;
+            font-size: 20px !important;
             font-weight: bold !important;
             text-align: center !important;
         }
-
-        /* Adjust placeholder text color so it's visible but looks like a placeholder */
         div[data-testid="stTextInput"] input::placeholder {
-            color: #A0A0A0 !important; 
-            opacity: 1;
+            color: #A0A0A0 !important; opacity: 1;
         }
-
-        /* 2. Transform the Primary Button into a massive call-to-action */
         div.stButton > button[kind="primary"] {
-            background-color: #FF9800 !important; /* Vibrant Orange background */
-            color: white !important; /* Crisp white text */
-            font-weight: bold !important; 
-            font-size: 22px !important; /* Larger text */
-            height: 3.2em !important; /* Thicker button */
-            border-radius: 8px !important;
+            background-color: #FF9800 !important; color: white !important;
+            font-weight: bold !important; font-size: 22px !important;
+            height: 3.2em !important; border-radius: 8px !important;
             border: none !important;
-            box-shadow: 0px 4px 15px rgba(255, 152, 0, 0.4) !important; /* Soft glowing shadow */
+            box-shadow: 0px 4px 15px rgba(255, 152, 0, 0.4) !important;
             transition: all 0.3s ease-in-out !important;
         }
-        
-        /* Interactive hover effect for the button */
         div.stButton > button[kind="primary"]:hover {
-            background-color: #E68A00 !important; /* Darker orange on hover */
-            transform: scale(1.01) !important; /* Slight pop effect */
+            background-color: #E68A00 !important; transform: scale(1.01) !important;
             box-shadow: 0px 6px 20px rgba(255, 152, 0, 0.6) !important;
         }
         </style>
     """, unsafe_allow_html=True)
-    
 
     with st.container(border=True):
-        st.markdown("<h3 style='color: #FF9800; margin-bottom: 5px; text-align: center;'>🔑 Step 1: Enter Payment Details</h3>", unsafe_allow_html=True)
-        st.markdown("<p style='text-align: center; font-weight: 500;'>Enter your M-Pesa phone number below:</p>", unsafe_allow_html=True)
-        
-        # Phone Input
-        phone = st.text_input("", placeholder="0712345678")
-        
-        st.write("") # Generates clean spacing between input and button
-        
-        # Primary Button
-        if st.button("🔓 Unlock Report - KES 130.00", type="primary", use_container_width=True):
-            # Keep your existing payment processing logic here!
-            pass   
+        st.markdown("<h3 style='color: #FF9800; margin-bottom: 5px; text-align: center;'>🔑 Step 3: Enter Payment Details</h3>", unsafe_allow_html=True)
+        st.markdown("<p style='text-align: center; font-weight: 500;'>Enter your M-Pesa phone number below then click <b>Unlock Report-KES130.00</b>:</p>", unsafe_allow_html=True)
 
-    
-            if len(user_grades) < 7:
-                st.warning("Please enter at least 7 subjects before proceeding to payment.")
-            elif phone:
+        if st.session_state.pending_invoice_id:
+            st.info(
+                f"Payment request submitted. Reference: "
+                f"{st.session_state.pending_invoice_id}. "
+                "Complete the M-Pesa prompt on your phone. "
+                "This page will check your payment automatically every few seconds."
+            )
+
+            # Streamlit fragment polls IntaSend in the background without
+            # requiring the student to press a status-check button.
+            @st.fragment(run_every="3s")
+            def automatic_payment_check():
+                invoice_id = st.session_state.get("pending_invoice_id")
+                if not invoice_id or st.session_state.get("paid", False):
+                    return
+
                 try:
-                    service = APIService(token=SECRET_KEY, publishable_key=PUBLISHABLE_KEY, test=False)
-                    f_phone = phone.strip().replace("+", "")
-                    if f_phone.startswith("0"): f_phone = "254" + f_phone[1:]
-                    
-                    response = service.collect.mpesa_stk_push(phone_number=f_phone, email="user@kuccps.go.ke", amount=130, narrative="KUCCPS Results")
-                    invoice_id = response['invoice']['invoice_id']
-                    
-                    with st.spinner("Push sent! Waiting for payment..."):
-                        timeout = time.time() + 60
-                        while time.time() < timeout:
-                            status = service.collect.status(invoice_id)
-                            if status['invoice']['state'] == 'COMPLETE':
-                                st.session_state.paid = True
-                                st.rerun()
-                            elif status['invoice']['state'] == 'FAILED':
-                                st.error("Payment failed.")
-                                break
-                            time.sleep(2)
-                except Exception as e:
-                    st.error(f"Payment Error: {e}")
-            else:
-                st.warning("Please enter your phone number.")
-    
+                    state = check_intasend_payment(invoice_id)
+
+                    if state == "COMPLETE":
+                        st.session_state.paid = True
+                        st.session_state.pending_invoice_id = None
+                        st.success("Payment confirmed. Opening your results...")
+                        st.rerun()
+                    elif state in ("FAILED", "CANCELED"):
+                        st.error(
+                            f"Payment was {state.lower()}. "
+                            "You may start a new payment if you did not complete it."
+                        )
+                        st.session_state.pending_invoice_id = None
+                        st.rerun()
+                    elif state == "ON-HOLD":
+                        st.warning(
+                            "IntaSend has placed this payment on hold. "
+                            "Access will remain locked until the invoice state becomes COMPLETE."
+                        )
+                    else:
+                        st.info(
+                            f"Payment status: {state.lower()}. "
+                            "Waiting for confirmation from M-Pesa..."
+                        )
+
+                except requests.exceptions.ConnectionError:
+                    st.warning(
+                        "Unable to reach IntaSend temporarily. "
+                        "Your payment reference has been retained and the app will try again automatically."
+                    )
+                except requests.exceptions.Timeout:
+                    st.warning(
+                        "IntaSend is taking longer than expected. "
+                        "The app will automatically check again shortly."
+                    )
+                except requests.exceptions.HTTPError as exc:
+                    status_code = (
+                        exc.response.status_code
+                        if exc.response is not None else "unknown"
+                    )
+                    st.warning(
+                        f"IntaSend status check returned HTTP {status_code}. "
+                        "Your payment reference has been retained; checking will continue automatically."
+                    )
+                except (ValueError, KeyError):
+                    st.warning(
+                        "IntaSend returned an unexpected status response. "
+                        "The app will try again automatically."
+                    )
+
+            automatic_payment_check()
+        else:
+            phone = st.text_input("", placeholder="0712345678")
+            st.write("")
+            if st.button("🔓 Unlock Report - KES 130.00", type="primary", use_container_width=True):
+                if len(user_grades) < 7:
+                    st.warning("Please complete selecting grades for at least 7 subjects before proceeding to payment.")
+                elif not phone.strip():
+                    st.warning("Please enter your phone number.")
+                else:
+                    digits = re.sub(r"\D", "", phone)
+                    if digits.startswith("0") and len(digits) == 10:
+                        f_phone = "254" + digits[1:]
+                    elif digits.startswith("254") and len(digits) == 12:
+                        f_phone = digits
+                    elif digits.startswith("+254") and len(digits) == 13:
+                        f_phone = digits[1:]
+                    else:
+                        f_phone = None
+
+                    if not f_phone:
+                        st.warning("Enter a valid Kenyan mobile number, for example 0712345678 or 254712345678.")
+                    else:
+                        api_ref = "KUCCPS-" + uuid.uuid4().hex[:16].upper()
+                        try:
+                            with st.spinner("Connecting to IntaSend and sending your M-Pesa prompt..."):
+                                response = requests.post(
+                                    f"{INTASEND_API_BASE}/payment/mpesa-stk-push/",
+                                    headers=INTASEND_HEADERS,
+                                    json={"phone_number": f_phone, "amount": 130, "api_ref": api_ref},
+                                    timeout=(8, 25),
+                                )
+                                response.raise_for_status()
+                                payload = response.json()
+                                invoice_id = (payload.get("invoice") or {}).get("invoice_id")
+                                if not invoice_id:
+                                    detail = payload.get("detail") or payload.get("message") or "No invoice ID was returned."
+                                    st.error(f"IntaSend did not create a payment invoice: {detail}")
+                                else:
+                                    st.session_state.pending_invoice_id = invoice_id
+                                    st.success("M-Pesa prompt requested. Check your phone and complete the payment. Your results will open automatically once payment is confirmed.")
+                                    st.rerun()
+                        except requests.exceptions.ConnectionError:
+                            st.error("Unable to connect to IntaSend. This is usually an internet or DNS problem. Check your connection, then try again. No payment confirmation was received.")
+                        except requests.exceptions.Timeout:
+                            st.error("IntaSend did not respond before the connection timed out. Check your IntaSend dashboard before retrying, because the request may have reached the payment service.")
+                        except requests.exceptions.HTTPError as exc:
+                            status_code = exc.response.status_code if exc.response is not None else "unknown"
+                            try:
+                                detail = exc.response.json().get("detail", "") if exc.response is not None else ""
+                            except ValueError:
+                                detail = ""
+                            st.error(f"IntaSend rejected the payment request (HTTP {status_code}). {detail or 'Check that your API key belongs to the correct environment and that your IntaSend account is enabled.'}")
+                        except (ValueError, KeyError):
+                            st.error("IntaSend returned an unreadable response. No payment has been marked as complete.")
+
     # --- 7. RESULTS DISPLAY ---
     if st.session_state.paid:
         st.toast("Verification Complete", icon="🔐")
         st.success("🔒 **Access Granted:** Your official career profile and eligibility report have been compiled successfully.")
-        
-        col1, col2 = st.columns([1, 1])
-        
+
+        # Calculate cluster weights before creating the report download at the top.
         calc_clusters = {}
         for cid, cinfo in clusters.items():
             used, c_sum, possible = [], 0, True
@@ -1283,7 +1573,39 @@ def run_app():
             
             weight = math.sqrt((c_sum/48.0)*(agg_pts/84.0))*48 if possible and agg_pts >= 46 else 0.0
             calc_clusters[cid] = weight
-    
+
+        # Keep the on-screen results fast: PDF compilation is deliberately
+        # deferred until the student requests it. ReportLab can take noticeable
+        # time on large programme lists and should not block the results view.
+        st.markdown("### 📥 Downloadable PDF report")
+        pdf_key = json.dumps(
+            {"grades": user_grades, "clusters": calc_clusters, "aggregate": agg_pts},
+            sort_keys=True
+        )
+        if st.session_state.get("kuccps_pdf_key") != pdf_key:
+            st.session_state.pop("kuccps_pdf_data", None)
+        if st.button("🧾 PREPARE PDF REPORT", key="prepare_pdf_report", use_container_width=True):
+            with st.spinner("Preparing your PDF report..."):
+                try:
+                    pdf_data = generate_pdf_report(user_grades, calc_clusters, agg_pts)
+                    st.session_state["kuccps_pdf_data"] = pdf_data
+                    st.session_state["kuccps_pdf_key"] = pdf_key
+                    st.success("Your PDF report has been prepared.")
+                except Exception as pdf_error:
+                    st.error(f"PDF generation issue: {pdf_error}")
+
+        if st.session_state.get("kuccps_pdf_data"):
+            st.download_button(
+                label="📥 DOWNLOAD YOUR FULL PDF REPORT",
+                data=st.session_state["kuccps_pdf_data"],
+                file_name="KCSE_KUCCPS_Eligibility_Report.pdf",
+                mime="application/pdf",
+                type="primary",
+                use_container_width=True
+            )
+        st.divider()
+
+        col1, col2 = st.columns([1, 1])
         with col1:
             st.subheader("📊 Cluster Weight Analysis")
             for cid, weight in calc_clusters.items():
@@ -1295,7 +1617,8 @@ def run_app():
         with col2:
             st.subheader("📜 Qualifying Programs")
             
-            # 1. Degree Programs - GREEN
+            st.caption(f"University comparison: {DISPLAY_CUTOFF_YEAR} (based on the latest 2024 cut-off column in the supplied KUCCPS document).")
+
             if agg_pts >= 46:
                 st.markdown("### 🎓 University Degree Courses")
                 for name, rule in min_grades.items():
@@ -1309,50 +1632,64 @@ def run_app():
                             {weight_html}
                         </div>
                         """, unsafe_allow_html=True)
+                        with st.expander(f"🏛️ Universities matching {name}"):
+                            show_university_cutoff_results(name, w)
     
-            # 2. KMTC Programs - EMERALD TEAL
-            st.markdown("### 🏥 KMTC Courses")
-            lang_pts = max(user_grades.get("English", 0), user_grades.get("Kiswahili", 0))
-            math_or_phys = max(user_grades.get("Mathematics", 0), user_grades.get("Physics", 0))
-            
-            kmtc_found = False
-            for k_name, k_req in kmtc_courses.items():
-                if agg_pts >= k_req['min_agg']:
-                    eligible = True
-                    if user_grades.get("Biology", 0) < k_req.get("Biology", 0): eligible = False
-                    if user_grades.get("Chemistry", 0) < k_req.get("Chemistry", 0): eligible = False
-                    if lang_pts < k_req.get("lang", 0): eligible = False
-                    if user_grades.get("Mathematics", 0) < k_req.get("Mathematics", 0) and user_grades.get("Physics", 0) < k_req.get("Physics", 0): eligible = False
-                    
-                    if eligible:
-                        st.markdown(f"""
-                        <div class="program-card kmtc-card">
-                            <div class="kmtc-title">🩺 {k_name}</div>
-                            <div class="meta-text"><b>Code:</b> {k_req['code']} | <b>Campuses:</b> {k_req['campuses']}</div>
-                        </div>
-                        """, unsafe_allow_html=True)
-                        kmtc_found = True
-            if not kmtc_found:
-                st.caption("No KMTC programs matched your grades threshold.")
-    
-            # 3. Diploma Programs - DEEP BLUE
-            if agg_pts >= 25:
-                st.markdown("### 📜 TVET Diploma / Certificate Programs")
-                lang_pts = max(user_grades.get("English", 0), user_grades.get("Kiswahili", 0))
-                for d_name, d_req in diplomas.items():
-                    if agg_pts >= d_req['min_agg']:
-                        eligible = True
-                        for key, val in d_req.items():
-                            if key == 'lang' and lang_pts < val: eligible = False
-                            elif key not in ['min_agg', 'lang'] and user_grades.get(key, 0) < val: eligible = False
-                        if eligible:
-                            st.markdown(f"""
-                            <div class="program-card tvet-card">
-                                <div class="tvet-title">🔷 {d_name}</div>
-                            </div>
-                            """, unsafe_allow_html=True)
-            
-            # 4. Artisan Programs - LIGHT GREEN
+            st.markdown("### 🏥 KMTC Programmes")
+            kmtc_results = get_kmtc_eligible_programmes(user_grades, agg_pts)
+            if kmtc_results:
+                st.success(f"You meet the recorded minimum requirements for {len(kmtc_results)} KMTC programme options.")
+                for item in kmtc_results:
+                    st.markdown(f"""
+                    <div class="program-card kmtc-card">
+                        <div class="kmtc-title">🩺 {escape(item['name'])}</div>
+                        <div class="meta-text"><b>Minimum mean grade:</b> {escape(item['mean'])}</div>
+                    </div>
+                    """, unsafe_allow_html=True)
+                    with st.expander(f"View campuses and programme codes — {item['name']}"):
+                        st.write("**Available campuses in the supplied KMTC document:**")
+                        st.write(item["campuses"])
+                        st.caption(f"Programme code(s): {item['codes']}")
+                        if item["requirements"]:
+                            st.caption(f"Recorded subject requirements: {item['requirements']}")
+                        else:
+                            st.caption("The supplied KMTC document does not list specific subject requirements for this programme. The result is based on the recorded minimum mean grade only; confirm current entry requirements with KMTC before applying.")
+            else:
+                st.caption("No KMTC programmes matched the entered mean grade and subject requirements.")
+            st.caption("KMTC programme names, campuses and minimum grades are taken from the supplied KMTC programmes document.")
+
+            st.markdown("### 📜 TVET Diploma and Certificate Programmes")
+            tvet_results = get_tvet_eligible_programmes(user_grades, agg_pts)
+            if tvet_results:
+                st.success(f"You meet the recorded minimum requirements for {len(tvet_results)} TVET programme categories/options.")
+                for item in tvet_results:
+                    variant_text = f" — {', '.join(item['variants'])}" if item["variants"] else ""
+                    st.markdown(f"""
+                    <div class="program-card tvet-card">
+                        <div class="tvet-title">🔷 {escape(item['name'])} ({escape(item['level'])})</div>
+                        <div class="meta-text"><b>Minimum mean grade:</b> {escape(item['mean'])}{escape(variant_text)}</div>
+                    </div>
+                    """, unsafe_allow_html=True)
+                    if item["notes"]:
+                        st.caption(item["notes"])
+                    if item["institutions"]:
+                        with st.expander(f"Institutions listed for {item['name']} ({len(item['institutions'])})"):
+                            st.dataframe(
+                                [{"Institution": option["institution"],
+                                  "Listed programme": option["programme"],
+                                  "Programme code": option["code"],
+                                  "2020/21 mean grade": option["legacy_mean"]}
+                                 for option in item["institutions"]],
+                                use_container_width=True, hide_index=True
+                            )
+                    else:
+                        st.caption("No institution is listed for this option in the supplied 2020/21 diploma document. You meet the programme requirements; the app cannot name an institution from the supplied sources.")
+                    if item["source_year"] == 2020:
+                        st.caption("This is a legacy programme entry based on the 2020/21 diploma document because no matching category was found in the 2025 TVET requirements document.")
+                st.info("TVET minimum qualifications are based on the supplied KUCCPS requirements document")
+            else:
+                st.caption("No TVET diploma or certificate programmes matched the entered mean grade and subject requirements.")
+
             if agg_pts < 32:
                 st.markdown("### 🛠 Artisan & Trade Courses")
                 for trade in artisan_trades:
@@ -1361,11 +1698,7 @@ def run_app():
                         <div class="artisan-title">🔨 {trade}</div>
                     </div>
                     """, unsafe_allow_html=True)
-    
-        pdf_data = generate_pdf_report(user_grades, calc_clusters, agg_pts)
-        st.download_button(
-            label="📥 Download Full PDF Report",
-            data=pdf_data,
-            file_name="KCSE_KUCCPS_Eligibility_Report.pdf",
-            mime="application/pdf"
-        )
+        
+
+if __name__ == "__main__":
+    run_app()
