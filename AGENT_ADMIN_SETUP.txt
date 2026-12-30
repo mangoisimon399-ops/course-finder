@@ -1,0 +1,30 @@
+KUCCPS COURSE FINDER - AGENT REFERRAL + ADMIN PORTAL
+
+NEW FEATURES
+- Direct student price: KSh 130.
+- Agent accounts: register/login with username, email and password.
+- Agent can set own student selling price.
+- Referral URL attributes payments to the agent.
+- Successful agent-attributed payments earn 35% commission; platform share is 65%.
+- Agent dashboard shows referral link, successful sales, commissions, payment history and WhatsApp support.
+- Admin dashboard shows agents, payment records, commissions, platform share and payout records; admin can suspend agents and mark pending commission as paid.
+
+PRIVATE PORTAL URLS (do not post on student pages)
+- Agent registration/login: https://YOUR-APP-URL/?portal=agent
+- Admin login: https://YOUR-APP-URL/?portal=admin
+- Student app: https://YOUR-APP-URL/
+- Agent referral URL is generated inside each agent dashboard.
+
+REQUIRED ENVIRONMENT VARIABLES
+Keep existing INTASEND_SECRET and INTASEND_PUB. Add these to .env locally or your hosting provider's Secrets: 
+ADMIN_USERNAME=choose_a_private_admin_username
+ADMIN_PASSWORD=use_a_long_unique_password
+APP_BASE_URL=https://YOUR-DEPLOYED-APP-URL (recommended so agent links are absolute)
+
+IMPORTANT
+1. Replace the example admin credentials with your own strong values. Never commit .env or publish API keys.
+2. Ensure agent_referrals.sqlite3 is stored on persistent storage. Ephemeral hosting filesystems may erase agent accounts and payment ledgers after restart/redeploy.
+3. Commission is booked only after IntaSend status is confirmed COMPLETE. Direct student payments at KSh 130 have no agent commission.
+4. The agent portal is not linked from the student UI, but its URL is intentionally shareable with agents. The admin URL is also unlinked; protect it with the configured credentials.
+5. Agent commissions marked PAID are administrative records; this app does not automatically send agent payouts.
+6. The WhatsApp support number configured for agents is 0788159013.
