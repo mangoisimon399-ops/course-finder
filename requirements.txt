@@ -1,4 +1,5 @@
+
 streamlit
-intasend-python
+requests
 python-dotenv
 reportlab
