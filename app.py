@@ -12,6 +12,9 @@ def run_app():
     from xml.sax.saxutils import escape
     import requests
     import uuid
+    import hashlib
+    import hmac
+    from urllib.parse import quote
     from dotenv import load_dotenv
     
     # Import ReportLab elements for clean PDF compilation
@@ -34,7 +37,254 @@ def run_app():
     
     # --- 3. PAGE CONFIG ---
     st.set_page_config(page_title="KUCCPS Courses Eligibility portal", page_icon="🎓", layout="wide")
-    
+
+    # --- AGENT REFERRAL + ADMIN MANAGEMENT PORTAL ---
+    # Separate SQLite database keeps referral/account records apart from the KUCCPS source database.
+    AGENT_DB_DIR = os.path.join(current_dir, "data")
+   os.makedirs(AGENT_DB_DIR, exist_ok=True)
+
+AGENT_DB_DIR = "/var/data"
+os.makedirs(AGENT_DB_DIR, exist_ok=True)
+
+AGENT_DB = os.path.join(
+    AGENT_DB_DIR,
+    "agent_referrals.sqlite3"
+)
+    DIRECT_PRICE = 130.0
+    SUPPORT_PHONE = "0788159013"
+
+    def agent_db():
+        conn = sqlite3.connect(AGENT_DB, timeout=20)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("""CREATE TABLE IF NOT EXISTS agents (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE COLLATE NOCASE NOT NULL,
+            email TEXT UNIQUE COLLATE NOCASE NOT NULL, password_hash TEXT NOT NULL,
+            referral_code TEXT UNIQUE NOT NULL, price REAL NOT NULL DEFAULT 130,
+            status TEXT NOT NULL DEFAULT 'active', created_at TEXT NOT NULL)""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS agent_payments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_id TEXT UNIQUE NOT NULL,
+            agent_id INTEGER, student_phone TEXT, amount REAL NOT NULL,
+            commission REAL NOT NULL, platform_share REAL NOT NULL,
+            status TEXT NOT NULL DEFAULT 'PENDING', commission_status TEXT NOT NULL DEFAULT 'PENDING',
+            created_at TEXT NOT NULL, completed_at TEXT,
+            FOREIGN KEY(agent_id) REFERENCES agents(id))""")
+        conn.execute("""CREATE TABLE IF NOT EXISTS agent_payouts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, agent_id INTEGER NOT NULL,
+            amount REAL NOT NULL, note TEXT, paid_at TEXT NOT NULL,
+            FOREIGN KEY(agent_id) REFERENCES agents(id))""")
+        conn.commit()
+        return conn
+
+    def password_digest(password):
+        salt = os.urandom(16)
+        digest = hashlib.pbkdf2_hmac('sha256', password.encode(), salt, 240000)
+        return salt.hex() + '$' + digest.hex()
+
+    def password_matches(password, stored):
+        try:
+            salt_hex, digest_hex = stored.split('$', 1)
+            actual = hashlib.pbkdf2_hmac('sha256', password.encode(), bytes.fromhex(salt_hex), 240000).hex()
+            return hmac.compare_digest(actual, digest_hex)
+        except Exception:
+            return False
+
+    def make_referral_code(username):
+        return re.sub(r'[^A-Z0-9]', '', username.upper())[:8] + '-' + uuid.uuid4().hex[:6].upper()
+
+    def portal_base_url():
+        configured = os.getenv('APP_BASE_URL', '').strip().rstrip('/')
+        if configured:
+            return configured
+        try:
+            return str(st.context.url).split('?')[0].rstrip('/')
+        except Exception:
+            return ''
+
+    def show_agent_portal():
+        st.title('🤝 Agent Portal')
+        st.caption('Register or sign in to manage your referrals and commissions.')
+        conn = agent_db()
+        tab_login, tab_register = st.tabs(['Agent Login', 'Create Agent Account'])
+        with tab_login:
+            with st.form('agent_login_form'):
+                username = st.text_input('Username or email')
+                password = st.text_input('Password', type='password')
+                submitted = st.form_submit_button('Login', use_container_width=True)
+            if submitted:
+                row = conn.execute('SELECT * FROM agents WHERE username=? OR email=?', (username.strip(), username.strip())).fetchone()
+                if row and row['status'] == 'active' and password_matches(password, row['password_hash']):
+                    st.session_state['agent_logged_in_id'] = int(row['id'])
+                    st.rerun()
+                elif row and row['status'] != 'active':
+                    st.error('Your agent account is not active. Please contact the administrator.')
+                else:
+                    st.error('Invalid login details.')
+        with tab_register:
+            with st.form('agent_register_form'):
+                new_username = st.text_input('Choose a username')
+                new_email = st.text_input('Email address')
+                new_password = st.text_input('Create password', type='password')
+                confirm_password = st.text_input('Confirm password', type='password')
+                register = st.form_submit_button('Create Agent Account', use_container_width=True)
+            if register:
+                if not re.fullmatch(r'[A-Za-z0-9_.-]{3,30}', new_username.strip()):
+                    st.error('Username must be 3–30 characters and use letters, numbers, dots, underscores or hyphens.')
+                elif not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', new_email.strip()):
+                    st.error('Enter a valid email address.')
+                elif len(new_password) < 8:
+                    st.error('Use a password with at least 8 characters.')
+                elif new_password != confirm_password:
+                    st.error('The passwords do not match.')
+                else:
+                    try:
+                        code = make_referral_code(new_username.strip())
+                        conn.execute('INSERT INTO agents(username,email,password_hash,referral_code,price,status,created_at) VALUES(?,?,?,?,?,?,?)',
+                                     (new_username.strip(), new_email.strip().lower(), password_digest(new_password), code, DIRECT_PRICE, 'active', datetime.now().isoformat(timespec='seconds')))
+                        conn.commit()
+                        st.success('Agent account created. Sign in using your new credentials.')
+                    except sqlite3.IntegrityError:
+                        st.error('That username or email is already registered.')
+        conn.close()
+        st.divider()
+        st.caption('Need help? Contact the administrator on WhatsApp.')
+        st.link_button('WhatsApp Support', 'https://wa.me/254788159013?text=' + quote('Hello, I need assistance with the KUCCPS Course Finder agent portal.'), use_container_width=True)
+        if st.button('Back to Student Course Finder'):
+            st.query_params.clear(); st.rerun()
+
+    def show_agent_dashboard(agent_id):
+        conn = agent_db()
+        agent = conn.execute('SELECT * FROM agents WHERE id=?', (agent_id,)).fetchone()
+        if not agent or agent['status'] != 'active':
+            st.session_state.pop('agent_logged_in_id', None)
+            conn.close(); st.error('Agent account unavailable.'); st.stop()
+        st.title('🤝 Agent Dashboard')
+        st.write(f"Welcome, **{agent['username']}**")
+        base = portal_base_url()
+        referral_url = (base + '/?ref=' + quote(agent['referral_code'])) if base else ('Add `?ref=' + agent['referral_code'] + '` to your app URL')
+        st.subheader('Your referral link')
+        st.code(referral_url, language=None)
+        st.caption('Share this link with students. Payments made through it are attributed to your account.')
+        st.subheader('Set your selling price')
+        with st.form('agent_price_form'):
+            new_price = st.number_input('Student price (KSh)', min_value=1.0, max_value=100000.0, value=float(agent['price']), step=10.0)
+            save_price = st.form_submit_button('Save selling price')
+        if save_price:
+            conn.execute('UPDATE agents SET price=? WHERE id=?', (float(new_price), agent_id)); conn.commit()
+            st.success(f'Your selling price is now KSh {new_price:,.2f}.')
+            st.rerun()
+        total = conn.execute("SELECT COUNT(*) n, COALESCE(SUM(amount),0) revenue, COALESCE(SUM(commission),0) earned, COALESCE(SUM(CASE WHEN commission_status='PENDING' AND status='COMPLETE' THEN commission ELSE 0 END),0) pending FROM agent_payments WHERE agent_id=? AND status='COMPLETE'", (agent_id,)).fetchone()
+        paid_out = conn.execute('SELECT COALESCE(SUM(amount),0) amount FROM agent_payouts WHERE agent_id=?', (agent_id,)).fetchone()['amount']
+        c1,c2,c3,c4 = st.columns(4)
+        c1.metric('Successful students', int(total['n']))
+        c2.metric('Sales revenue', f"KSh {total['revenue']:,.2f}")
+        c3.metric('Commission earned (35%)', f"KSh {total['earned']:,.2f}")
+        c4.metric('Paid out', f'KSh {paid_out:,.2f}')
+        st.metric('Pending commission', f"KSh {total['pending']:,.2f}")
+        rows = conn.execute('SELECT created_at, student_phone, amount, commission, status, commission_status FROM agent_payments WHERE agent_id=? ORDER BY id DESC LIMIT 300', (agent_id,)).fetchall()
+        st.subheader('Your payment records')
+        st.dataframe([dict(r) for r in rows], use_container_width=True, hide_index=True) if rows else st.info('No referred student payments recorded yet.')
+        st.divider()
+        st.markdown('**Need support?** Contact the administrator directly.')
+        st.link_button('Chat on WhatsApp: 0788159013', 'https://wa.me/254788159013?text=' + quote('Hello, I need assistance with my KUCCPS Course Finder agent account.'), use_container_width=True)
+        if st.button('Logout', key='agent_logout'):
+            st.session_state.pop('agent_logged_in_id', None); st.rerun()
+        conn.close()
+
+    def show_admin_portal():
+        st.title('🔐 Administrator Portal')
+        admin_user = os.getenv('ADMIN_USERNAME', '')
+        admin_pass = os.getenv('ADMIN_PASSWORD', '')
+        if not admin_user or not admin_pass:
+            st.error('Admin login is not configured. Set ADMIN_USERNAME and ADMIN_PASSWORD in your deployment secrets or .env file.')
+            st.stop()
+        if not st.session_state.get('admin_authenticated'):
+            with st.form('admin_login_form'):
+                entered_user = st.text_input('Admin username')
+                entered_pass = st.text_input('Admin password', type='password')
+                login = st.form_submit_button('Admin Login', use_container_width=True)
+            if login:
+                if hmac.compare_digest(entered_user, admin_user) and hmac.compare_digest(entered_pass, admin_pass):
+                    st.session_state['admin_authenticated'] = True; st.rerun()
+                st.error('Invalid administrator credentials.')
+            if st.button('Back to Student Course Finder'):
+                st.query_params.clear(); st.rerun()
+            st.stop()
+        conn = agent_db()
+        st.title('📊 Admin Dashboard')
+        st.caption('Direct student price remains KSh 130. Agent prices are independently set by each agent.')
+        payments = conn.execute("SELECT COUNT(*) n, COALESCE(SUM(amount),0) gross, COALESCE(SUM(commission),0) commission, COALESCE(SUM(platform_share),0) platform FROM agent_payments WHERE status='COMPLETE'").fetchone()
+        p1,p2,p3,p4 = st.columns(4)
+        p1.metric('Successful payments', payments['n']); p2.metric('Gross revenue', f"KSh {payments['gross']:,.2f}")
+        p3.metric('Agent commissions (35%)', f"KSh {payments['commission']:,.2f}"); p4.metric('Platform share (65%)', f"KSh {payments['platform']:,.2f}")
+        st.subheader('Agent accounts')
+        agents = conn.execute('SELECT id,username,email,referral_code,price,status,created_at FROM agents ORDER BY id DESC').fetchall()
+        if agents:
+            st.dataframe([dict(r) for r in agents], use_container_width=True, hide_index=True)
+            chosen = st.selectbox('Select agent to manage', options=[int(r['id']) for r in agents], format_func=lambda x: next(f"{r['username']} ({r['email']})" for r in agents if int(r['id'])==x))
+            chosen_row = conn.execute('SELECT * FROM agents WHERE id=?', (chosen,)).fetchone()
+            col_a,col_b = st.columns(2)
+            with col_a:
+                new_status = st.selectbox('Account status', ['active','suspended'], index=0 if chosen_row['status']=='active' else 1)
+                if st.button('Update agent status'):
+                    conn.execute('UPDATE agents SET status=? WHERE id=?', (new_status, chosen)); conn.commit(); st.success('Agent status updated.'); st.rerun()
+            with col_b:
+                st.write(f"Current price: KSh {chosen_row['price']:,.2f}")
+                if st.button('Reset agent password'):
+                    st.info('Ask the agent to use a secure password-reset process; admin cannot view existing passwords.')
+            pending = conn.execute("SELECT COALESCE(SUM(commission),0) v FROM agent_payments WHERE agent_id=? AND status='COMPLETE' AND commission_status='PENDING'", (chosen,)).fetchone()['v']
+            st.metric('Selected agent pending commission', f'KSh {pending:,.2f}')
+            if pending > 0 and st.button('Mark selected agent pending commissions as PAID'):
+                conn.execute("UPDATE agent_payments SET commission_status='PAID' WHERE agent_id=? AND status='COMPLETE' AND commission_status='PENDING'", (chosen,))
+                conn.execute('INSERT INTO agent_payouts(agent_id,amount,note,paid_at) VALUES(?,?,?,?)', (chosen,pending,'Marked paid by administrator',datetime.now().isoformat(timespec='seconds')))
+                conn.commit(); st.success(f'Marked KSh {pending:,.2f} as paid.'); st.rerun()
+        else:
+            st.info('No agents have registered yet.')
+        st.subheader('All payment records')
+        all_payments = conn.execute("SELECT p.id,p.invoice_id,a.username AS agent,p.student_phone,p.amount,p.commission,p.platform_share,p.status,p.commission_status,p.created_at,p.completed_at FROM agent_payments p LEFT JOIN agents a ON a.id=p.agent_id ORDER BY p.id DESC LIMIT 2000").fetchall()
+        st.dataframe([dict(r) for r in all_payments], use_container_width=True, hide_index=True) if all_payments else st.info('No payments recorded yet.')
+        st.subheader('Agent payout history')
+        payouts = conn.execute('SELECT p.id,a.username,p.amount,p.note,p.paid_at FROM agent_payouts p JOIN agents a ON a.id=p.agent_id ORDER BY p.id DESC').fetchall()
+        st.dataframe([dict(r) for r in payouts], use_container_width=True, hide_index=True) if payouts else st.caption('No payouts recorded yet.')
+        if st.button('Admin Logout'):
+            st.session_state['admin_authenticated'] = False; st.rerun()
+        conn.close()
+
+    # Portal URLs are intentionally not displayed on the student-facing page.
+    portal_mode = st.query_params.get('portal', '')
+    if portal_mode == 'agent':
+        if st.session_state.get('agent_logged_in_id'):
+            show_agent_dashboard(int(st.session_state['agent_logged_in_id']))
+        else:
+            show_agent_portal()
+        st.stop()
+    if portal_mode == 'admin':
+        show_admin_portal()
+        st.stop()
+
+    # Record the referral code for this student session. Agent attribution is kept
+    # server-side and copied to the payment record when IntaSend creates an invoice.
+    referral_code = st.query_params.get('ref', '')
+    active_agent_id = None
+    if referral_code:
+        referral_conn = agent_db()
+        referral_agent = referral_conn.execute("SELECT id FROM agents WHERE referral_code=? AND status='active'", (referral_code,)).fetchone()
+        referral_conn.close()
+        if referral_agent:
+            st.session_state['referral_agent_id'] = int(referral_agent['id'])
+    active_agent_id = st.session_state.get('referral_agent_id')
+    if active_agent_id:
+        referral_conn = agent_db()
+        active_agent = referral_conn.execute("SELECT price FROM agents WHERE id=? AND status='active'", (active_agent_id,)).fetchone()
+        referral_conn.close()
+        if not active_agent:
+            st.session_state.pop('referral_agent_id', None); active_agent_id = None
+            student_price = DIRECT_PRICE
+        else:
+            student_price = float(active_agent['price'])
+    else:
+        student_price = DIRECT_PRICE
+
     if not SECRET_KEY or not PUBLISHABLE_KEY:
         st.error("❌ **API Keys Not Detected!**")
         st.stop()
@@ -808,7 +1058,7 @@ def run_app():
         return True
     
     # --- KUCCPS UNIVERSITY CUT-OFF DATABASE SUPPORT ---
-    DB_PATH = os.path.join(os.path.dirname(current_dir), "kuccps_cutoffs.sqlite3")
+    DB_PATH = os.path.join(current_dir, "kuccps_cutoffs.sqlite3")
     # Display the comparison as 2026, using the latest (2024) column in the supplied PDF.
     DISPLAY_CUTOFF_YEAR = 2026
     SOURCE_CUTOFF_YEAR = 2024
@@ -1381,7 +1631,7 @@ def run_app():
         return invoice.get("state", "UNKNOWN")
 
     if not st.session_state.paid:
-        st.info("**Ensure you have entered your KCSE results above (accurately), then follow the steps below to pay Ksh 130 and unlock your Career Report.**")
+        st.info(f"**Ensure your KCSE results are entered accurately, then pay KSh {student_price:,.2f} to unlock your Career Report.**")
 
     # Custom CSS to fix input text visibility and keep elements bold
     st.markdown("""
@@ -1419,11 +1669,11 @@ def run_app():
 
     with st.container(border=True):
         st.markdown("<h3 style='color: #FF9800; margin-bottom: 5px; text-align: center;'>🔑 Step 3: Enter Payment Details</h3>", unsafe_allow_html=True)
-        st.markdown("<p style='text-align: center; font-weight: 500;'>Enter your M-Pesa phone number below then click <b>Unlock Report-KES130.00</b>:</p>", unsafe_allow_html=True)
+        st.markdown(f"<p style='text-align: center; font-weight: 500;'>Enter your M-Pesa phone number below then click <b>Unlock Report-KES{student_price:,.2f}</b>:</p>", unsafe_allow_html=True)
 
         if st.session_state.pending_invoice_id:
             st.info(
-                f"Payment request sent!Check your phone for the prompt and enter your pin to complete Reference: "
+                f"Payment request submitted. Reference: "
                 f"{st.session_state.pending_invoice_id}. "
                 "Complete the M-Pesa prompt on your phone. "
                 "This page will check your payment automatically every few seconds."
@@ -1441,6 +1691,9 @@ def run_app():
                     state = check_intasend_payment(invoice_id)
 
                     if state == "COMPLETE":
+                        ledger_conn = agent_db()
+                        ledger_conn.execute("UPDATE agent_payments SET status='COMPLETE', completed_at=? WHERE invoice_id=?", (datetime.now().isoformat(timespec='seconds'), invoice_id))
+                        ledger_conn.commit(); ledger_conn.close()
                         st.session_state.paid = True
                         st.session_state.pending_invoice_id = None
                         st.success("Payment confirmed. Opening your results...")
@@ -1450,6 +1703,9 @@ def run_app():
                             f"Payment was {state.lower()}. "
                             "You may start a new payment if you did not complete it."
                         )
+                        failed_conn = agent_db()
+                        failed_conn.execute("UPDATE agent_payments SET status=? WHERE invoice_id=?", (state, invoice_id))
+                        failed_conn.commit(); failed_conn.close()
                         st.session_state.pending_invoice_id = None
                         st.rerun()
                     elif state == "ON-HOLD":
@@ -1492,7 +1748,7 @@ def run_app():
         else:
             phone = st.text_input("", placeholder="0712345678")
             st.write("")
-            if st.button("🔓 Unlock Report - KES 130.00", type="primary", use_container_width=True):
+            if st.button(f"🔓 Unlock Report - KES {student_price:,.2f}", type="primary", use_container_width=True):
                 if len(user_grades) < 7:
                     st.warning("Please complete selecting grades for at least 7 subjects before proceeding to payment.")
                 elif not phone.strip():
@@ -1517,7 +1773,7 @@ def run_app():
                                 response = requests.post(
                                     f"{INTASEND_API_BASE}/payment/mpesa-stk-push/",
                                     headers=INTASEND_HEADERS,
-                                    json={"phone_number": f_phone, "amount": 1, "api_ref": api_ref},
+                                    json={"phone_number": f_phone, "amount": student_price, "api_ref": api_ref},
                                     timeout=(8, 25),
                                 )
                                 response.raise_for_status()
@@ -1528,6 +1784,14 @@ def run_app():
                                     st.error(f"IntaSend did not create a payment invoice: {detail}")
                                 else:
                                     st.session_state.pending_invoice_id = invoice_id
+                                    st.session_state.pending_payment_amount = float(student_price)
+                                    st.session_state.pending_agent_id = active_agent_id
+                                    commission_amount = round(float(student_price) * 0.35, 2) if active_agent_id else 0.0
+                                    platform_amount = round(float(student_price) - commission_amount, 2)
+                                    payment_conn = agent_db()
+                                    payment_conn.execute("INSERT OR IGNORE INTO agent_payments(invoice_id,agent_id,student_phone,amount,commission,platform_share,status,commission_status,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                                        (invoice_id, active_agent_id, f_phone, float(student_price), commission_amount, platform_amount, 'PENDING', 'PENDING', datetime.now().isoformat(timespec='seconds')))
+                                    payment_conn.commit(); payment_conn.close()
                                     st.success("M-Pesa prompt requested. Check your phone and complete the payment. Your results will open automatically once payment is confirmed.")
                                     st.rerun()
                         except requests.exceptions.ConnectionError:
@@ -1683,10 +1947,10 @@ def run_app():
                                 use_container_width=True, hide_index=True
                             )
                     else:
-                        st.caption("No institution is listed for this option in the supplied 2024/25 diploma document. You meet the programme requirements; the app cannot name an institution from the supplied sources.")
+                        st.caption("No institution is listed for this option in the supplied 2020/21 diploma document. You meet the programme requirements; the app cannot name an institution from the supplied sources.")
                     if item["source_year"] == 2020:
                         st.caption("This is a legacy programme entry based on the 2020/21 diploma document because no matching category was found in the 2025 TVET requirements document.")
-                st.info("TVET minimum qualifications are based on the supplied KUCCPS requirements document.")
+                st.info("TVET minimum qualifications are based on the supplied KUCCPS 2025 requirements document. Institution options come from the 2020/21 diploma list and may not reflect current intakes; confirm availability before applying.")
             else:
                 st.caption("No TVET diploma or certificate programmes matched the entered mean grade and subject requirements.")
 
