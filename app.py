@@ -38,15 +38,22 @@ def run_app():
     # --- 3. PAGE CONFIG ---
     st.set_page_config(page_title="KUCCPS Courses Eligibility portal", page_icon="🎓", layout="wide")
 
-        # --- AGENT REFERRAL + ADMIN MANAGEMENT PORTAL ---
-    # Store agent records on Render persistent disk.
-    AGENT_DB_DIR = "/var/data"
+    # --- AGENT REFERRAL + ADMIN MANAGEMENT PORTAL ---
+    # Use Render's persistent disk when mounted; otherwise use a local data folder.
+    # For persistent agent records on Render, attach a disk with mount path /var/data.
+    render_data_dir = "/var/data"
+    configured_agent_dir = os.getenv("AGENT_DB_DIR", "").strip()
+
+    if configured_agent_dir:
+        AGENT_DB_DIR = configured_agent_dir
+    elif os.path.isdir(render_data_dir) and os.access(render_data_dir, os.W_OK):
+        AGENT_DB_DIR = render_data_dir
+    else:
+        AGENT_DB_DIR = os.path.join(current_dir, "data")
+
     os.makedirs(AGENT_DB_DIR, exist_ok=True)
 
-    AGENT_DB = os.path.join(
-        AGENT_DB_DIR,
-        "agent_referrals.sqlite3"
-    )
+    AGENT_DB = os.path.join(AGENT_DB_DIR, "agent_referrals.sqlite3")
 
     DIRECT_PRICE = 130.0
     SUPPORT_PHONE = "0788159013"
