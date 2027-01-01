@@ -207,7 +207,14 @@ def run_app():
         st.metric('Pending commission', f"KSh {total['pending']:,.2f}")
         rows = conn.execute('SELECT created_at, student_phone, amount, commission, status, commission_status FROM agent_payments WHERE agent_id=? ORDER BY id DESC LIMIT 300', (agent_id,)).fetchall()
         st.subheader('Your payment records')
-        st.dataframe([dict(r) for r in rows], use_container_width=True, hide_index=True) if rows else st.info('No referred student payments recorded yet.')
+        if rows:
+            st.dataframe(
+                [dict(r) for r in rows],
+                use_container_width=True,
+                hide_index=True,
+            )
+        else:
+            st.info('No referred student payments recorded yet.')
         st.divider()
         st.markdown('**Need support?** Contact the administrator directly.')
         st.link_button('Chat on WhatsApp: 0788159013', 'https://wa.me/254788159013?text=' + quote('Hello, I need assistance with my KUCCPS Course Finder agent account.'), use_container_width=True)
@@ -266,10 +273,24 @@ def run_app():
             st.info('No agents have registered yet.')
         st.subheader('All payment records')
         all_payments = conn.execute("SELECT p.id,p.invoice_id,a.username AS agent,p.student_phone,p.amount,p.commission,p.platform_share,p.status,p.commission_status,p.created_at,p.completed_at FROM agent_payments p LEFT JOIN agents a ON a.id=p.agent_id ORDER BY p.id DESC LIMIT 2000").fetchall()
-        st.dataframe([dict(r) for r in all_payments], use_container_width=True, hide_index=True) if all_payments else st.info('No payments recorded yet.')
+        if all_payments:
+            st.dataframe(
+                [dict(r) for r in all_payments],
+                use_container_width=True,
+                hide_index=True,
+            )
+        else:
+            st.info('No payments recorded yet.')
         st.subheader('Agent payout history')
         payouts = conn.execute('SELECT p.id,a.username,p.amount,p.note,p.paid_at FROM agent_payouts p JOIN agents a ON a.id=p.agent_id ORDER BY p.id DESC').fetchall()
-        st.dataframe([dict(r) for r in payouts], use_container_width=True, hide_index=True) if payouts else st.caption('No payouts recorded yet.')
+        if payouts:
+            st.dataframe(
+                [dict(r) for r in payouts],
+                use_container_width=True,
+                hide_index=True,
+            )
+        else:
+            st.caption('No payouts recorded yet.')
         if st.button('Admin Logout'):
             st.session_state['admin_authenticated'] = False; st.rerun()
         conn.close()
