@@ -38,18 +38,16 @@ def run_app():
     # --- 3. PAGE CONFIG ---
     st.set_page_config(page_title="KUCCPS Courses Eligibility portal", page_icon="🎓", layout="wide")
 
-    # --- AGENT REFERRAL + ADMIN MANAGEMENT PORTAL ---
-    # Separate SQLite database keeps referral/account records apart from the KUCCPS source database.
-    AGENT_DB_DIR = os.path.join(current_dir, "data")
-   os.makedirs(AGENT_DB_DIR, exist_ok=True)
+        # --- AGENT REFERRAL + ADMIN MANAGEMENT PORTAL ---
+    # Store agent records on Render persistent disk.
+    AGENT_DB_DIR = "/var/data"
+    os.makedirs(AGENT_DB_DIR, exist_ok=True)
 
-AGENT_DB_DIR = "/var/data"
-os.makedirs(AGENT_DB_DIR, exist_ok=True)
+    AGENT_DB = os.path.join(
+        AGENT_DB_DIR,
+        "agent_referrals.sqlite3"
+    )
 
-AGENT_DB = os.path.join(
-    AGENT_DB_DIR,
-    "agent_referrals.sqlite3"
-)
     DIRECT_PRICE = 130.0
     SUPPORT_PHONE = "0788159013"
 
