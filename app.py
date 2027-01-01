@@ -39,19 +39,38 @@ def run_app():
     st.set_page_config(page_title="KUCCPS Courses Eligibility portal", page_icon="🎓", layout="wide")
 
     # --- AGENT REFERRAL + ADMIN MANAGEMENT PORTAL ---
-    # Use Render's persistent disk when mounted; otherwise use a local data folder.
-    # For persistent agent records on Render, attach a disk with mount path /var/data.
-    render_data_dir = "/var/data"
+    # Prefer Render's persistent disk when it is mounted and writable.
+    # If it is unavailable, fall back to a writable temporary directory so
+    # the application can still start. The fallback is NOT persistent across
+    # Render restarts/redeployments; attach a disk at /var/data to preserve data.
     configured_agent_dir = os.getenv("AGENT_DB_DIR", "").strip()
-
+    agent_data_candidates = []
     if configured_agent_dir:
-        AGENT_DB_DIR = configured_agent_dir
-    elif os.path.isdir(render_data_dir) and os.access(render_data_dir, os.W_OK):
-        AGENT_DB_DIR = render_data_dir
-    else:
-        AGENT_DB_DIR = os.path.join(current_dir, "data")
+        agent_data_candidates.append(configured_agent_dir)
+    agent_data_candidates.extend([
+        "/var/data",
+        os.path.join(current_dir, "data"),
+        os.path.join("/tmp", "kuccps_course_finder_data"),
+    ])
 
-    os.makedirs(AGENT_DB_DIR, exist_ok=True)
+    AGENT_DB_DIR = None
+    agent_dir_errors = []
+    for candidate_dir in agent_data_candidates:
+        try:
+            os.makedirs(candidate_dir, exist_ok=True)
+            if os.path.isdir(candidate_dir) and os.access(candidate_dir, os.W_OK):
+                AGENT_DB_DIR = candidate_dir
+                break
+            agent_dir_errors.append(f"{candidate_dir}: directory is not writable")
+        except OSError as exc:
+            agent_dir_errors.append(f"{candidate_dir}: {exc}")
+
+    if AGENT_DB_DIR is None:
+        raise RuntimeError(
+            "Unable to create a writable folder for agent records. "
+            "Check the Render disk mount and AGENT_DB_DIR setting. Details: "
+            + " | ".join(agent_dir_errors)
+        )
 
     AGENT_DB = os.path.join(AGENT_DB_DIR, "agent_referrals.sqlite3")
 
