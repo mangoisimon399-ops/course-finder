@@ -1633,6 +1633,11 @@ def run_app():
         st.session_state.paid = False
     if "pending_invoice_id" not in st.session_state:
         st.session_state.pending_invoice_id = None
+    # Keep the phone number and the last payment outcome across Streamlit reruns.
+    if "mpesa_phone" not in st.session_state:
+        st.session_state.mpesa_phone = ""
+    if "payment_notice" not in st.session_state:
+        st.session_state.payment_notice = None
 
     INTASEND_API_BASE = "https://api.intasend.com/api/v1"
     INTASEND_HEADERS = {
@@ -1695,6 +1700,11 @@ def run_app():
         st.markdown("<h3 style='color: #FF9800; margin-bottom: 5px; text-align: center;'>🔑 Step 3: Enter Payment Details</h3>", unsafe_allow_html=True)
         st.markdown(f"<p style='text-align: center; font-weight: 500;'>Enter your M-Pesa phone number below then click <b>Unlock Report-KES{student_price:,.2f}</b>:</p>", unsafe_allow_html=True)
 
+        # Show the result of the previous attempt after the app returns to the
+        # phone-number form. This notice survives the rerun triggered below.
+        if st.session_state.get("payment_notice") and not st.session_state.pending_invoice_id:
+            st.warning(st.session_state.payment_notice)
+
         if st.session_state.pending_invoice_id:
             st.info(
                 f"Payment request submitted. Reference: "
@@ -1720,17 +1730,28 @@ def run_app():
                         ledger_conn.commit(); ledger_conn.close()
                         st.session_state.paid = True
                         st.session_state.pending_invoice_id = None
+                        st.session_state.payment_notice = None
                         st.success("Payment confirmed. Opening your results...")
                         st.rerun()
-                    elif state in ("FAILED", "CANCELED"):
-                        st.error(
-                            f"Payment was {state.lower()}. "
-                            "You may start a new payment if you did not complete it."
-                        )
+                    elif str(state).upper() in {
+                        "FAILED", "CANCELED", "CANCELLED", "EXPIRED", "DECLINED", "REJECTED"
+                    }:
+                        terminal_state = str(state).upper()
                         failed_conn = agent_db()
-                        failed_conn.execute("UPDATE agent_payments SET status=? WHERE invoice_id=?", (state, invoice_id))
-                        failed_conn.commit(); failed_conn.close()
+                        failed_conn.execute(
+                            "UPDATE agent_payments SET status=? WHERE invoice_id=?",
+                            (terminal_state, invoice_id),
+                        )
+                        failed_conn.commit()
+                        failed_conn.close()
+                        # Clear only the finished invoice. Keep mpesa_phone so the
+                        # student can retry without typing the number again.
                         st.session_state.pending_invoice_id = None
+                        st.session_state.payment_notice = (
+                            "Payment was not completed. Your report is still locked. "
+                            "Your phone number has been kept below; check it and tap "
+                            "Unlock Report to request a new M-Pesa prompt."
+                        )
                         st.rerun()
                     elif state == "ON-HOLD":
                         st.warning(
@@ -1770,7 +1791,11 @@ def run_app():
 
             automatic_payment_check()
         else:
-            phone = st.text_input("", placeholder="0712345678")
+            phone = st.text_input(
+                "M-Pesa phone number",
+                placeholder="0712345678",
+                key="mpesa_phone",
+            )
             st.write("")
             if st.button(f"🔓 Unlock Report - KES {student_price:,.2f}", type="primary", use_container_width=True):
                 if len(user_grades) < 7:
@@ -1791,6 +1816,9 @@ def run_app():
                     if not f_phone:
                         st.warning("Enter a valid Kenyan mobile number, for example 0712345678 or 254712345678.")
                     else:
+                        # A fresh request is being started; clear the previous
+                        # failed-payment notice but retain the entered phone number.
+                        st.session_state.payment_notice = None
                         api_ref = "KUCCPS-" + uuid.uuid4().hex[:16].upper()
                         try:
                             with st.spinner("Connecting to IntaSend and sending your M-Pesa prompt..."):
